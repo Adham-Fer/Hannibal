@@ -1,0 +1,495 @@
+================================================================================
+                    ANALYSE COMPLÈTE DU PROJET CHATBOT
+                    Assistant Leasing - Rapport de Stage
+================================================================================
+
+I. PRÉSENTATION GÉNÉRALE
+================================================================================
+
+Le projet est un CHATBOT INTELLIGENT destiné à assister les clients dans le 
+domaine de la location-financement (leasing) automobile. Il combine plusieurs 
+technologies modernes d'intelligence artificielle pour fournir une assistance 
+complète et intelligente.
+
+Nom du projet : Assistant Leasing (Hannibal Lease Assistant)
+Type : Application Web Full-Stack
+Technologies principales : Python, FastAPI, LLaMA Index, PostgreSQL, JavaScript
+
+Le chatbot fonctionne sur deux modes :
+1. Mode INFORMATION : Répondre aux questions sur le leasing et les procédures
+2. Mode SIMULATION : Simuler un plan de financement et recommander des véhicules
+
+
+II. ARCHITECTURE GÉNÉRALE
+================================================================================
+
+Le projet suit une architecture en 3 couches :
+
+┌─────────────────────────────────────────────────────────────────────────┐
+│                        FRONTEND (Interface Utilisateur)                  │
+│                   - index.html, script.js, style.css                     │
+│                   - Interface web moderne et responsive                  │
+└─────────────────────────────────────────────────────────────────────────┘
+                                    ↓ HTTP
+┌─────────────────────────────────────────────────────────────────────────┐
+│                    BACKEND API (FastAPI - Python)                        │
+│  ├─ Agent Intelligent (LLaMA Index)                                     │
+│  ├─ Moteur RAG (Retrieval-Augmented Generation)                         │
+│  ├─ Outils SQL avec Guardrails (Sécurité)                               │
+│  └─ Gestion des Sessions Utilisateur                                    │
+└─────────────────────────────────────────────────────────────────────────┘
+                                    ↓ SQL
+┌─────────────────────────────────────────────────────────────────────────┐
+│                    BASE DE DONNÉES (PostgreSQL)                          │
+│  ├─ Table: clients (informations clients)                               │
+│  ├─ Table: dossiers (dossiers de financement)                           │
+│  └─ Données: documents procédures, données véhicules                   │
+└─────────────────────────────────────────────────────────────────────────┘
+
+
+III. COMPOSANTS PRINCIPAUX
+================================================================================
+
+A. BACKEND - Architecture modulaire Python
+─────────────────────────────────────────────
+
+1. MAIN.PY - Point d'entrée API FastAPI
+   - Lance l'API sur le port 8000 (http://localhost:8000)
+   - Endpoints principaux :
+     * GET /health : Vérifie que l'API fonctionne
+     * POST /chat : Traite les messages utilisateur en mode information
+     * POST /simulate : Simule un plan de financement automobile
+   - Gère les sessions utilisateur (stockage en mémoire avec dictionnaire)
+   - Détection automatique des numéros de dossier (format : DOS-AAAA-NNN)
+   - Routage intelligent vers les bons outils selon l'intention utilisateur
+
+2. MODULE AGENT (agent/)
+   ──────────────────────
+   
+   a) agent.py - Agent Superviseur
+      - Orches­tre l'ensemble des outils disponibles
+      - Utilise le modèle LLM (Groq/Qwen3-32B) avec function calling
+      - Maintient une ChatMemoryBuffer (limite de 2500 tokens) pour
+        chaque session utilisateur
+      - Décide automatiquement quel outil appeler selon le contexte
+      - Approche : FunctionAgent (agent autonome avec choix d'outils)
+   
+   b) tools.py - Ensemble des outils disponibles
+      - outil_documentation : Recherche dans les documents RAG
+      - consulter_dossier : Récupère toutes les infos d'un dossier
+      - consulter_info_dossier : Récupère un champ spécifique d'un dossier
+      - verifier_cin_existe : Valide l'existence d'un client
+      - requete_sql_client : Requête texte-to-SQL sur les données clients
+      
+   c) prompt.py - Instructions système
+      - Définit les règles et constraints pour l'agent
+      - Instructions de sécurité et de comportement
+      - Hints sur les intentions détectées et le routage des outils
+
+3. MODULE RAG - Moteur de Recherche Documentaire (rag/)
+   ──────────────────────────────────────────────────────
+   
+   Implémentation : engine.py
+   - Charge les documents du dossier backend/documents/
+   - Crée un index vectoriel persistant via LLaMA Index
+   - Utilise les embeddings HuggingFace (BAAI/bge-m3)
+   - Première utilisation : construit et persiste l'index
+   - Utilisations suivantes : charge l'index depuis le disque (cache)
+   - Répondre à des questions sur les procédures et politiques de leasing
+   
+   Exemple : "Quels documents sont nécessaires pour un financement ?"
+   → Le RAG cherche dans les documents et fournit la réponse
+
+4. MODULE DATABASE - Outils SQL avec Guardrails (database/)
+   ─────────────────────────────────────────────────────────
+   
+   Fichier : sql_tools.py
+   - Connexion SQLAlchemy sécurisée à PostgreSQL
+   - Accès limité à 2 tables seulement : "clients" et "dossiers"
+   - Quatre fonctions exposées à l'agent :
+   
+     a) consulter_dossier(numero_dossier)
+        → Récupère TOUS les détails d'un dossier de financement
+        → Protégé par le pattern regex des numéros
+        → Affiche : numéro, objet, date création, date MAJ, statut, etc.
+     
+     b) consulter_info_dossier(numero_dossier, field_name)
+        → Récupère UN SEUL champ d'un dossier (optimisé, ciblé)
+        → Exemples : documents_manquants, date_creation, statut
+        → Mapping des aliases pour user-friendly
+     
+     c) verifier_cin_existe(cin)
+        → Vérifie si un client existe avant d'accéder à ses données
+        → Prévention d'accès non autorisé
+     
+     d) requete_sql_client(cin, question_user)
+        → Text-to-SQL : convertit une question en français en requête SQL
+        → Exemple : "Quels sont mes dossiers en cours ?"
+                    → Requête SQL SELECT ... FROM dossiers
+                      WHERE client_id = (SELECT id FROM clients WHERE cin = ...)
+                      AND statut = 'en_cours'
+        → GUARDRAIL : Nécessite un CIN valide au préalable
+
+5. MODULE CONFIG - Configuration Centralisée (config.py)
+   ──────────────────────────────────────────────────
+   
+   Classes :
+   - Config : Paramètres généraux (SECRET_KEY, ENVIRONMENT)
+   - DatabaseConfig : Connexion PostgreSQL
+     * Host, Port, DB Name, User, Password
+     * Validation de la configuration
+     * Génération de connection string
+   - LLMConfig : Configuration du modèle IA
+     * API Key Groq
+     * Modèle : qwen/qwen3-32b
+     * Embedding Model : BAAI/bge-m3
+   - RAGConfig : Chemins pour les documents et stockage RAG
+
+6. MODULE SIMULATION - Simulation de Financement (simulation.py)
+   ────────────────────────────────────────────────────────
+
+   Fonctionnalités :
+   - Lit les données de véhicules depuis backend/documents/vehicules.xlsx
+   - Entrées utilisateur : budget initial, salaire mensuel, durée souhaitée,
+     profil de paiement (conservateur / équilibré / accéléré)
+   - Calcule pour chaque véhicule un score d'adéquation (apport, montant
+     financé, mensualité, affordabilité selon le profil) :
+     * Taux d'intérêt annuel : 10.5%
+     * Ratio max de salaire : 28% à 42% selon le profil de paiement choisi
+     * Apport minimum requis : 10%
+   - Sélectionne les 3 véhicules les mieux classés et calcule pour chacun
+     son plan de financement complet (apport, mensualité, durée, coût
+     total, intérêts totaux)
+   - Demande au LLM une analyse comparative entre ces 3 options (et non
+     une justification d'un véhicule unique)
+   - Retourne les 3 plans de financement comparés à l'utilisateur
+
+7. CLI - Interface en Ligne de Commande (cli.py)
+   ──────────────────────────────────────
+   
+   - Alternative au frontend web
+   - Mode conversa­tionnel dans le terminal
+   - Permet de tester le chatbot sans interface graphique
+   - Utile pour le debugging et les tests
+   - Commande : python -m backend.cli
+
+
+B. FRONTEND - Interface Utilisateur Web
+─────────────────────────────────────────
+
+Fichiers : index.html, script.js, style.css
+
+Caractéristiques :
+- Application web single-page (SPA)
+- Responsive design et moderne
+- Interface bimodale (Information / Simulation)
+
+Mode 1 : INFORMATION
+  - Chat conversationnel classique
+  - Utilisateur pose une question en français
+  - Le chatbot répond via l'agent intelligent
+  - Messages en temps réel avec avatar
+
+Mode 2 : SIMULATION
+  - L'utilisateur entre son budget initial, son salaire, la durée souhaitée
+    et son profil de paiement
+  - Le système compare 3 véhicules entre eux (mensualité, coût total,
+    intérêts, abordabilité) et met en avant le plus adapté
+  - Détail du plan de paiement (échéancier, graphiques)
+
+Fonctionnalités :
+- Boutons de mode switch (Information ↔ Simulation)
+- Historique de conversation persistent dans la session
+- Logo Hannibal Lease branding
+- Formulaires intuitifs pour les saisies utilisateur
+
+
+C. DATABASE - Structure PostgreSQL
+───────────────────────────────────
+
+Tables créées et gérées dans backend/database/database.txt :
+
+1. clients
+   - id : Identifiant interne (clé primaire)
+   - nom, prenom : Informations personnelles
+   - cin : Identifiant unique du client (8 chiffres)
+   - email, telephone : Contacts
+
+2. dossiers
+   - id : Identifiant interne (clé primaire)
+   - numero_dossier : Identifiant unique (format: DOS-AAAA-NNN)
+   - client_id : Référence au client (clé étrangère vers clients.id)
+   - objet_financement : Description du bien (ex: "Achat véhicule Toyota Corolla")
+   - statut : Étape du dossier (en_cours, en_attente_documents, accepte, refuse)
+   - documents_manquants : Documents requis non reçus (JSON, liste vide par défaut)
+   - date_creation : Création du dossier (mise à jour automatiquement par trigger)
+   - date_maj : Dernière mise à jour
+   - remarque : Notes additionnelles
+
+
+IV. FLUX DE FONCTIONNEMENT
+================================================================================
+
+SCÉNARIO 1 : Mode Information - Question Utilisateur
+────────────────────────────────────────────────────
+
+1. Utilisateur écrit : "Quels documents faut-il pour un financement ?"
+
+2. Frontend envoie :
+   POST /chat
+   { "session_id": "user123", "message": "Quels documents..." }
+
+3. Backend reçoit et :
+   a. Récupère ou crée une session utilisateur
+   b. Appelle l'agent avec le message
+   c. L'agent analyse l'intention → détecte une question documentaire
+   d. L'agent décide d'appeler l'outil RAG
+   e. RAG recherche dans les documents
+   f. L'agent retourne la réponse
+
+4. Frontend affiche la réponse
+
+
+SCÉNARIO 2 : Mode Information - Question sur un Dossier
+────────────────────────────────────────────────────────
+
+1. Utilisateur écrit : "Quel est le statut du dossier DOS-2026-001 ?"
+
+2. Backend détecte le numéro DOS-2026-001 via regex
+
+3. L'agent appelle l'outil SQL : consulter_info_dossier("DOS-2026-001", "statut")
+
+4. Retourne les infos du dossier depuis la base de données
+
+5. Frontend affiche le résultat
+
+
+SCÉNARIO 3 : Mode Information - Requête Texte-to-SQL
+──────────────────────────────────────────────────────
+
+1. Utilisateur écrit : "Mon CIN est 12345678, quels sont mes dossiers en cours ?"
+
+2. Agent détecte une intention d'accès aux données personnelles → appelle
+   d'abord verifier_cin_existe("12345678") (guardrail obligatoire)
+
+3. Si le CIN est valide, agent appelle requete_sql_client() avec :
+   - cin : "12345678"
+   - question : "Quels sont mes dossiers en cours ?"
+
+4. Le Text-to-SQL convertit en :
+   SELECT numero_dossier, objet_financement, statut FROM dossiers
+   JOIN clients ON dossiers.client_id = clients.id
+   WHERE clients.cin = '12345678' AND dossiers.statut = 'en_cours'
+
+5. Retourne les résultats au frontend
+
+
+SCÉNARIO 4 : Mode Simulation - Comparaison de 3 Options de Financement
+────────────────────────────────────────────────────────────────────────
+
+1. Utilisateur passe en mode "Simulation" et entre : budget initial,
+   salaire mensuel, durée souhaitée, profil de paiement
+
+2. Frontend envoie :
+   POST /simulate
+   { "budget_initial": 15000, "salaire": 2500, "duree_mois": 48,
+     "option_profile": "balanced" }
+
+3. Backend exécute (simulate_vehicle_plan) :
+   a. Lit les véhicules depuis vehicules.xlsx
+   b. Calcule un score d'adéquation pour chaque véhicule (apport, montant
+      financé, mensualité, affordabilité selon le profil de paiement)
+   c. Retient les 3 véhicules les mieux classés
+   d. Pour chacun, calcule un plan de financement complet (mensualité,
+      durée, coût total, intérêts totaux)
+   e. Appelle le LLM pour générer une analyse comparative entre les 3
+      options et recommander la plus adaptée
+
+4. Frontend affiche les 3 options côte à côte (la recommandée mise en
+   avant) et un tableau comparatif entre elles
+
+
+V. TECHNOLOGIES UTILISÉES
+================================================================================
+
+Backend :
+─────────
+- Python 3.12+ : Langage de programmation
+- FastAPI : Framework web moderne et performant
+- LLaMA Index : Framework d'IA pour RAG et agents
+- Groq API : Fournisseur LLM (modèle Qwen3-32B)
+- HuggingFace : Modèles d'embeddings
+- SQLAlchemy : ORM pour la base de données
+- PostgreSQL : Système de base de données relationnelle
+- Pydantic : Validation de données
+- CORS Middleware : Gestion du partage cross-origin
+
+Frontend :
+──────────
+- HTML5 : Structure
+- CSS3 : Design responsive
+- JavaScript vanilla : Interactions utilisateur et appels API
+
+Infrastructure :
+─────────────────
+- .env : Variables d'environnement (configuration)
+- requirements.txt : Dépendances Python
+- database.txt : Script d'initialisation PostgreSQL
+
+
+VI. SÉCURITÉ ET GUARDRAILS
+================================================================================
+
+1. Limites d'accès à la base de données
+   - L'agent SQL n'a accès qu'à 2 tables : clients et dossiers
+   - Pas d'accès aux tables système ou autres données sensibles
+   - Requêtes SQL générées uniquement sur des tables autorisées
+
+2. Validation des numéros de dossier
+   - Pattern regex strict : DOS-AAAA-NNN
+   - Validation avant chaque requête
+   - Prévention des injections
+
+3. Vérification d'identité
+   - Fonction verifier_cin_existe() avant accès aux données client
+   - Authentification basée sur le CIN
+
+4. Limitations du contexte
+   - Fenêtre de contexte limitée à 2500 tokens par session
+   - Prévention des fuites mémoire
+   - Sessions isolées entre utilisateurs
+
+5. Gestion des secrets
+   - Clés API dans le fichier .env
+   - Pas de secrets en dur dans le code
+
+
+VII. INSTALLATION ET LANCEMENT
+================================================================================
+
+Prérequis :
+───────────
+- Python 3.12 ou supérieur
+- PostgreSQL installé et en fonctionnement
+- Clé API Groq (inscription gratuite sur https://console.groq.com)
+
+Étapes d'installation :
+───────────────────────
+
+1. Cloner le projet ou télécharger les fichiers
+
+2. Créer la base de données PostgreSQL :
+   psql -U postgres
+   CREATE DATABASE leasing;
+   \q
+
+3. Exécuter le script d'initialisation :
+   psql -U postgres -d leasing -f backend/database/database.txt
+
+4. Configurer les variables d'environnement (.env) :
+   DB_HOST=localhost
+   DB_PORT=5432
+   DB_NAME=leasing
+   DB_USER=postgres
+   DB_PASSWORD=<votre_mdp>
+   ENVIRONMENT=development
+   GROQ_API_KEY=<votre_clé_groq>
+   GROQ_MODEL=qwen/qwen3-32b
+   EMBEDDING_MODEL=BAAI/bge-m3
+
+5. Créer et activer l'environnement virtuel Python :
+   python -m venv .venv
+   .\.venv\Scripts\Activate.ps1  (Windows PowerShell)
+   source .venv/bin/activate     (Linux/Mac)
+
+6. Installer les dépendances :
+   pip install -r requirements.txt
+   pip install --no-deps llama-index-llms-groq==0.5.0
+
+Lancement :
+───────────
+
+Backend (API) :
+   uvicorn backend.main:app --reload
+   → Accessible sur http://localhost:8000
+
+Frontend (Interface Web) :
+   Ouvrir directement le fichier frontend/index.html dans un navigateur
+   (ou server sur un serveur HTTP)
+
+CLI (mode terminal) :
+   python -m backend.cli
+
+
+VIII. POINTS CLÉS DU PROJET
+================================================================================
+
+1. AGENT INTELLIGENT
+   - Utilise un LLM moderne (Qwen3-32B via Groq)
+   - Décide automatiquement quel outil utiliser
+   - Comprend le contexte et les intentions en français
+   - Maintient une mémoire conversationnelle par session
+
+2. RAG (RETRIEVAL-AUGMENTED GENERATION)
+   - Permet de répondre des questions basées sur les documents
+   - Évite les hallucinations du LLM en s'appuyant sur des sources
+   - Index vectoriel persistant pour performance
+
+3. INTEGRATION BASE DE DONNÉES
+   - Accès sécurisé aux données client et dossiers
+   - Text-to-SQL pour requêtes en langage naturel
+   - Validation stricte des requêtes
+
+4. SIMULATION DE FINANCEMENT
+   - Calcul automatique de plans de financement
+   - Recommandations intelligentes basées sur le budget
+   - Intégration de données réelles de véhicules
+
+5. ARCHITECTURE MULTI-UTILISATEURS
+   - Sessions isolées pour chaque utilisateur
+   - Mémoires conversationnelles indépendantes
+   - Pas de données partagées entre sessions
+
+
+IX. AMÉLIORATIONS POTENTIELLES
+================================================================================
+
+1. Authentification utilisateur robuste (JWT, OAuth2)
+2. Persistence des sessions en base de données
+3. Logs et monitoring du système
+4. Etoffer la couverture de tests (un seul test unitaire existe actuellement,
+   sur le simulateur ; manque une couverture sur le RAG, le routage SQL et
+   l'API)
+5. Pagination pour les listes longues
+6. Notifications par email
+7. Dashboard administrateur
+8. Export des plans de financement en PDF
+9. Intégration SMS pour confirmations
+10. Versioning des documents
+11. Audit trail des modifications
+12. Multi-langues (English, Arabic)
+
+
+X. RÉSUMÉ EXÉCUTIF
+================================================================================
+
+Le projet Assistant Leasing est une SOLUTION COMPLÈTE DE CHATBOT INTELLIGENT
+destinée à automatiser l'assistance client dans le domaine du financement automobile.
+
+Il combine trois briques technologiques majeures :
+1. Un moteur RAG pour répondre aux questions documentaires
+2. Des outils SQL avec guardrails pour l'accès aux données
+3. Un agent IA pour orchestrer le tout de manière autonome
+
+L'application est structurée en BACKEND (Python/FastAPI) et FRONTEND (Web),
+avec une ARCHITECTURE SÉCURISÉE qui limite les accès et valide toutes les entrées.
+
+Les utilisateurs peuvent :
+- Poser des questions en français et recevoir des réponses intelligentes
+- Consulter leurs dossiers de financement
+- Simuler des plans de financement automobiles
+- Bénéficier d'une expérience conversationnelle fluide et intuitive
+
+================================================================================
+                              FIN DE L'ANALYSE
+================================================================================

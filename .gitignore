@@ -1,0 +1,36 @@
+# Environment variables - NEVER COMMIT THIS FILE
+.env
+.env.local
+.env.*.local
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+env/
+venv/
+ENV/
+.venv
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# Logs
+*.log
+
+# Index RAG persisté (regénéré automatiquement au premier lancement)
+backend/storage/
+
+# Node modules (if needed later)
+node_modules/
+npm-debug.log
+
+# OS
+Thumbs.db

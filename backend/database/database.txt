@@ -1,0 +1,141 @@
+create table clients (
+id serial primary key,
+nom varchar(30) not null,
+prenom varchar(30) not null,
+cin varchar(8) unique not null check (cin ~ '^[0-9]{8}$'),
+email varchar(100),
+telephone varchar(10) check (telephone ~ '^[0-9]{8}$')
+);
+
+create table dossiers (
+id serial primary key,
+numero_dossier varchar(50) unique not null,
+client_id integer not null references clients(id) on delete restrict,
+objet_financement varchar (200),
+date_creation timestamp default now(),
+date_maj timestamp default now(),
+statut varchar(50) not null default 'en_cours' check (statut in ('en_cours','en_attente_documents','accepte','refuse')) ,
+remarque varchar(300),
+documents_manquants jsonb default '[]'::jsonb
+);
+
+-- creation de triggers pour la mise a jour automatique de l attribut date_maj lors de chaque modification apportée sur la table Dossiers
+
+create or replace function trigger_update_date_maj()
+returns trigger as $$
+begin
+--on met a jour le champ date_maj de la ligne en question
+new.date_maj = now();
+return new;
+end;
+$$ language plpgsql;
+
+create trigger update_date_maj_dossiers
+before update on dossiers
+for each row
+execute function trigger_update_date_maj();
+
+
+
+-- mock up data
+-- Insertion des clients
+
+INSERT INTO Clients (nom, prenom, cin, email, telephone)
+VALUES
+('Ben Ali', 'Ahmed', '12345678', 'ahmed.benali@email.com', '20123456'),
+('Trabelsi', 'Sarra', '23456789', 'sarra.trabelsi@email.com', '22111222'),
+('Mansouri', 'Youssef', '34567890', 'youssef.mansouri@email.com', '55123456'),
+('Jebali', 'Amira', '45678901', 'amira.jebali@email.com', '98123456');
+
+
+-- Insertion des dossiers
+
+INSERT INTO Dossiers (
+    numero_dossier,
+    client_id,
+    objet_financement,
+    statut,
+    remarque,
+    documents_manquants
+)
+VALUES
+(
+    'DOS-2026-001',
+    1,
+    'Achat véhicule Toyota Corolla',
+    'en_cours',
+    'Dossier en cours d analyse',
+    '[]'::jsonb
+),
+(
+    'DOS-2026-002',
+    1,
+    'Achat équipement informatique',
+    'en_attente_documents',
+    'Attente bulletin de paie',
+    '["Bulletin de paie"]'::jsonb
+),
+(
+    'DOS-2026-003',
+    2,
+    'Financement véhicule Hyundai i20',
+    'accepte',
+    'Dossier validé',
+    '[]'::jsonb
+),
+(
+    'DOS-2026-004',
+    2,
+    'Financement matériel médical',
+    'refuse',
+    'Capacité de remboursement insuffisante',
+    '[]'::jsonb
+),
+(
+    'DOS-2026-005',
+    3,
+    'Achat machine industrielle',
+    'en_cours',
+    NULL,
+    '[]'::jsonb
+),
+(
+    'DOS-2026-006',
+    3,
+    'Achat camion utilitaire',
+    'en_attente_documents',
+    'Relevés bancaires manquants',
+    '["Relevé bancaire"]'::jsonb
+),
+(
+    'DOS-2026-007',
+    3,
+    'Achat matériel agricole',
+    'accepte',
+    'Client fidèle',
+    '[]'::jsonb
+),
+(
+    'DOS-2026-008',
+    4,
+    'Achat véhicule électrique',
+    'en_cours',
+    NULL,
+    '[]'::jsonb
+),
+(
+    'DOS-2026-009',
+    4,
+    'Financement local commercial',
+    'en_attente_documents',
+    'Attente CIN et justificatif de domicile',
+    '["CIN", "Justificatif de domicile"]'::jsonb
+),
+(
+    'DOS-2026-010',
+    4,
+    'Achat équipements professionnels',
+    'accepte',
+    'Dossier complet',
+    '[]'::jsonb
+);

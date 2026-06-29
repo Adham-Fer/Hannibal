@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Hannibal Lease Assistant</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="chat-app mode-information">
+
+    <header class="topbar main-header">
+      <div class="brand">
+        <img src="media/logo.png" alt="HL" class="brand-mark">
+        <div>
+          <p>Assistant client</p>
+          <h1 id="chat-title">Chat leasing</h1>
+        </div>
+      </div>
+      <div class="mode-switch" aria-label="Modes disponibles">
+        <button class="active" type="button" data-mode="information">Information</button>
+        <button type="button" data-mode="simulation">Simulation</button>
+      </div>
+    </header>
+
+    <!-- ── INFORMATION MODE ── -->
+    <section class="conversation" aria-labelledby="chat-title">
+      <div class="messages" aria-live="polite">
+        <article class="message assistant">
+          <img src="media/logo.png" alt="HL" class="avatar">
+          <div class="bubble">
+            <p>Bonjour. Je peux vous informer sur le leasing ou vous aider à simuler le parcours d'un financement.</p>
+          </div>
+        </article>
+        <article class="message user">
+          <div class="bubble">
+            <p>Je veux financer une voiture pour mon entreprise. Comment ça se passe ?</p>
+          </div>
+          <span class="avatar">U</span>
+        </article>
+        <article class="message assistant">
+          <img src="media/logo.png" alt="HL" class="avatar">
+          <div class="bubble">
+            <p>On clarifie d'abord le besoin, le prix du bien, l'apport possible et la durée souhaitée. Ensuite le dossier est analysé avec les justificatifs de l'activité.</p>
+            <div class="mini-steps">
+              <span>Projet</span>
+              <span>Dossier</span>
+              <span>Accord</span>
+              <span>Contrat</span>
+            </div>
+          </div>
+        </article>
+      </div>
+      <form class="composer" action="#" method="post">
+        <label class="sr-only" for="prompt">Message</label>
+        <textarea id="prompt" name="prompt" rows="2" placeholder="Posez une question ou décrivez votre situation…"></textarea>
+        <button type="submit">Envoyer</button>
+      </form>
+    </section>
+
+    <!-- ── SIMULATION PANEL (gauche) ── -->
+    <aside class="simulation-panel" aria-labelledby="simulation-title">
+      <div class="panel-header">
+        <p>Simulation</p>
+        <h2 id="simulation-title">Votre situation</h2>
+      </div>
+
+      <form class="simulation-form" id="simulation-form" action="#" method="post">
+        <div class="form-group">
+          <label for="budget-initial">Budget initial (TND)</label>
+          <input id="budget-initial" name="budget_initial" type="number" min="0" step="100" placeholder="Ex : 15 000">
+        </div>
+
+        <div class="form-group">
+          <label for="salaire">Salaire mensuel (TND)</label>
+          <input id="salaire" name="salaire" type="number" min="0" step="50" placeholder="Ex : 2 500">
+        </div>
+
+        <div class="form-group">
+          <label for="duree">Durée de financement</label>
+          <select id="duree" name="duree_mois">
+            <option value="12">12 mois — 1 an</option>
+            <option value="24">24 mois — 2 ans</option>
+            <option value="36">36 mois — 3 ans</option>
+            <option value="48" selected>48 mois — 4 ans</option>
+            <option value="60">60 mois — 5 ans</option>
+            <option value="72">72 mois — 6 ans</option>
+            <option value="84">84 mois — 7 ans</option>
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label for="option-profile">Option de paiement</label>
+          <select id="option-profile" name="option_profile">
+            <option value="balanced">Équilibré</option>
+            <option value="conservative">Conservateur</option>
+            <option value="accelerated">Accéléré</option>
+          </select>
+        </div>
+
+        <div class="budget-hint" id="budget-hint" style="display:none">
+          <span id="hint-text"></span>
+        </div>
+
+        <button type="submit" id="simulate-btn">Lancer la simulation</button>
+      </form>
+
+      <div class="info-card">
+        <strong>Comment ça marche ?</strong>
+        <ul>
+          <li>Le budget initial couvre l'apport (min. 10% du prix)</li>
+          <li>La mensualité ne dépasse pas 35% du salaire</li>
+          <li>Taux d'intérêt appliqué : 10,5% annuel</li>
+          <li>Durée disponible : 12 à 84 mois</li>
+        </ul>
+      </div>
+    </aside>
+
+    <!-- ── SIMULATION RESULTS (droite) ── -->
+    <section class="simulation-results" aria-labelledby="results-title">
+      <header class="topbar">
+        <div class="brand">
+          <img src="media/logo.png" alt="HL" class="brand-mark">
+          <div>
+            <p>Assistant client</p>
+            <h2 id="results-title">Résultat simulation</h2>
+          </div>
+        </div>
+      </header>
+
+      <div class="results-content">
+
+        <!-- État vide (par défaut) -->
+        <div class="results-empty" id="results-empty">
+          <p class="results-empty-text">Remplissez le formulaire à gauche et lancez la simulation pour obtenir une recommandation personnalisée avec votre plan de financement.</p>
+        </div>
+
+        <!-- Chargement -->
+        <div class="results-loading" id="results-loading" style="display:none">
+          <div class="spinner"></div>
+          <p>Analyse en cours…</p>
+        </div>
+
+        <!-- Erreur -->
+        <div id="results-error" style="display:none">
+          <p id="error-message" class="error-text"></p>
+        </div>
+
+        <!-- Résultats -->
+        <div class="results-data" id="results-data" style="display:none">
+
+          <div class="result-section">
+            <p class="section-label">3 options proposées</p>
+            <div class="options-grid" id="options-grid"></div>
+          </div>
+
+          <div class="result-section">
+            <p class="section-label">Résumé financier (option recommandée)</p>
+            <div class="metrics-grid" id="metrics-grid"></div>
+          </div>
+
+          <div class="result-section">
+            <p class="section-label">Analyse comparative</p>
+            <div class="comparison-card" id="comparison-card"></div>
+          </div>
+
+          <div class="result-section">
+            <p class="section-label">Avis du conseiller</p>
+            <div class="explanation-card" id="explanation-text"></div>
+          </div>
+
+          <div class="result-section">
+            <p class="section-label">Plan d'amortissement (option recommandée)</p>
+            <div class="charts-row">
+              <div class="chart-box">
+                <p class="chart-title">Capital restant dû</p>
+                <canvas id="chart-balance"></canvas>
+              </div>
+              <div class="chart-box">
+                <p class="chart-title">Répartition du coût total</p>
+                <canvas id="chart-breakdown"></canvas>
+              </div>
+            </div>
+          </div>
+
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
+  <script src="script.js"></script>
+</body>
+</html>
